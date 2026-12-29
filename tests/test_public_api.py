@@ -45,6 +45,7 @@ def api():
     names = {
         "_output_directory", "_parse_tic_id", "tglc_lc", "get_tglc_lc",
         "plot_lc", "plot_epsf", "plot_contamination",
+        "_phase_centered", "phasebin_centered", "plot_pf_lc",
     }
     functions = [node for node in parsed.body if isinstance(node, ast.FunctionDef) and node.name in names]
     for node in functions:
@@ -253,3 +254,38 @@ def test_plot_contamination_proper_motion_arrow_divides_by_cos_dec(api, tmp_path
     moved = sky.directional_offset_by(90.0 * u.deg, 40e-3 * interval * u.arcsec)
     expected_dx = wcs.all_world2pix([[moved.ra.deg, moved.dec.deg]], 0)[0, 0] - 14.2
     np.testing.assert_allclose(drawn_dx, expected_dx, rtol=1e-2)
+
+
+@pytest.mark.parametrize("kind, expected_err", [
+    ("cal_aper_flux", 0.01),
+    ("cal_psf_flux", 0.05),
+    ("aperture_flux", 10.0 / 0.8),
+    ("psf_flux", 20.0),
+])
+def test_plot_pf_lc_uses_matching_error_header(api, tmp_path, kind, expected_err):
+    n = 40
+    time = np.linspace(0.0, 1.0, n, endpoint=False)
+    primary = fits.PrimaryHDU()
+    primary.header.update(TICID="1", SECTOR=1, FFIVER="SPOC")
+    table = fits.BinTableHDU.from_columns([
+        fits.Column(name="time", array=time, format="D"),
+        fits.Column(name="cal_aper_flux", array=np.ones(n), format="E"),
+        fits.Column(name="cal_psf_flux", array=np.ones(n), format="E"),
+        fits.Column(name="aperture_flux", array=np.full(n, 1000.0), format="E"),
+        fits.Column(name="psf_flux", array=np.full(n, 1000.0), format="E"),
+        fits.Column(name="TESS_flags", array=np.zeros(n, dtype=np.int32), format="J"),
+        fits.Column(name="TGLC_flags", array=np.zeros(n, dtype=np.int32), format="J"),
+    ])
+    table.header.update(CAPE_ERR=0.01, CPSF_ERR=0.05, APER_ERR=10.0, PSF_ERR=20.0, PORTION=0.8)
+    fits.HDUList([primary, table]).writeto(tmp_path / "lc.fits")
+
+    captured = {}
+    orig_phasebin = api["phasebin_centered"]
+
+    def spy_phasebin(**kwargs):
+        captured.update(kwargs)
+        return orig_phasebin(**kwargs)
+
+    api["phasebin_centered"] = spy_phasebin
+    api["plot_pf_lc"](local_directory=tmp_path, period=1.0, mid_transit_tbjd=0.0, kind=kind, nbins=10)
+    np.testing.assert_allclose(captured["meas_err"], expected_err)

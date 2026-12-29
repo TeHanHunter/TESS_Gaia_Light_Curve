@@ -441,7 +441,13 @@ def plot_pf_lc(local_directory=None, period=None, mid_transit_tbjd=None, kind='c
             if len(dat[kind]) == len(dat['time']):
                 t = dat['time'][q]
                 f = dat[kind][q]
-                ferr = np.full(len(t), hdul[1].header['CAPE_ERR'], dtype=float)
+                scatter = {'cal_aper_flux': 'CAPE_ERR', 'cal_psf_flux': 'CPSF_ERR',
+                           'aperture_flux': 'APER_ERR', 'psf_flux': 'PSF_ERR'}.get(kind, 'CAPE_ERR')
+                ferr = np.full(len(t), hdul[1].header[scatter], dtype=float)
+                if kind == 'aperture_flux':  # APER_ERR describes the flux before division by PORTION
+                    portion = hdul[1].header.get('PORTION')
+                    if portion is not None and np.isfinite(portion) and portion > 0:
+                        ferr /= float(portion)
 
                 # Scatter (phase-folded, centered on mid-transit)
                 ph = _phase_centered(t, period, mid_transit_tbjd)
