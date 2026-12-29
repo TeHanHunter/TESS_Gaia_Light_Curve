@@ -78,7 +78,7 @@ def lc_output(source, local_directory='', index=0, time=None, psf_lc=None, cal_p
     list of cadences of TESS FFI
     :return:
     """
-    if transient is None:
+    if transient is None or str(source.gaia[index]['DESIGNATION']) != str(transient[0]):
         objid = next(int(s) for s in source.gaia[index]['DESIGNATION'].split() if s.isdigit())
     else:
         objid = transient[0]
