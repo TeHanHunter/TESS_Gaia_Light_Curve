@@ -17,7 +17,7 @@ from astroquery.mast import Tesscut
 from astroquery.mast import Catalogs
 from astroquery.utils.tap.core import TapPlus
 from astropy.coordinates import SkyCoord
-from astropy.table import Table, hstack, Column
+from astropy.table import Table, hstack, vstack, Column
 from astropy.wcs import WCS
 from tglc.ffi import tic_advanced_search_position_rows, convert_gaia_id
 from tglc.astrometry import (
@@ -250,6 +250,16 @@ class Source_cut(object):
                 radius=(self.size + 2) * 21 * 0.707 / 3600,
                 limit_mag=limit_mag
             )
+            if limit_mag is not None:
+                # The magnitude cut must not remove the identity of the target itself.
+                nearby = tic_advanced_search_position_rows(ra=ra, dec=dec, radius=2 * 21 / 3600, limit_mag=None)
+                if len(nearby):
+                    if len(catalogdata_tic):
+                        nearby = nearby[~np.isin(nearby['ID'], catalogdata_tic['ID'])]
+                        if len(nearby):
+                            catalogdata_tic = vstack([catalogdata_tic, nearby])
+                    else:
+                        catalogdata_tic = nearby
         print(f'Found {len(catalogdata_tic)} TIC objects.')
         with _dot_wait('Crossmatching TIC -> Gaia DR3 (this may take a while)'):
             self.tic = convert_gaia_id(catalogdata_tic, gaia_tap_server=gaia_tap_server)

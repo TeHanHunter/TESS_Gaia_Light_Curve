@@ -364,3 +364,35 @@ def test_cutout_product_must_match_the_request():
     source.ffi = 'TICA'
     with pytest.raises(ValueError, match='returned SPOC'):
         source.select_sector(56)
+
+
+@pytest.mark.parametrize('limit_mag', [None, 16])
+def test_tic_query_accepts_no_limit_and_keeps_a_faint_target(monkeypatch, limit_mag):
+    import json
+
+    ffi_module, module = importlib.import_module('tglc.ffi'), importlib.import_module('tglc.ffi_cut')
+    stars = [(1, '11', 12.), (2, '22', 18.)]
+    calls = []
+
+    def query(request):
+        limit = request['params']['filters'][0]['values'][0]['max']
+        calls.append(limit)
+        rows = [{'ID': tic, 'GAIA': gaia} for tic, gaia, mag in stars if mag <= limit]
+        return None, json.dumps({'fields': [{'name': 'ID', 'type': 'int'}, {'name': 'GAIA', 'type': 'string'}],
+                                 'data': rows})
+
+    seen = {}
+
+    def crossmatch(table, **kwargs):
+        seen['tic'] = sorted(int(i) for i in table['ID'])
+        raise RuntimeError('stop before the image download')
+
+    monkeypatch.setattr(ffi_module, 'mast_query', query)
+    monkeypatch.setattr(module, 'convert_gaia_id', crossmatch)
+    monkeypatch.setattr(module.Catalogs, 'query_object', lambda *a, **k: Table({'ra': [100.], 'dec': [20.]}))
+    monkeypatch.setattr(module.Gaia, 'cone_search_async',
+                        lambda *a, **k: SimpleNamespace(get_results=lambda: Table({'ra': [100.]})))
+    with pytest.raises(RuntimeError, match='stop before'):
+        module.Source_cut('TIC 2', sector=1, limit_mag=limit_mag)
+    assert seen['tic'] == [1, 2]
+    assert len(calls) == (1 if limit_mag is None else 2)
