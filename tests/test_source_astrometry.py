@@ -351,3 +351,16 @@ def test_direct_cutout_tic_forms_share_one_source_cache(tmp_path, monkeypatch):
         assert source._tglc_cache_config['target'] == 'TIC 123'
     assert names == ['TIC 123']
     assert [path.name for path in (tmp_path / 'source').iterdir()] == ['source_SPOC_TIC 123_sector_56.pkl']
+
+
+def test_cutout_product_must_match_the_request():
+    import inspect
+
+    module = importlib.import_module('tglc.ffi_cut')
+    assert inspect.signature(module.Source_cut).parameters['ffi'].default == 'SPOC'
+    assert inspect.signature(module.ffi_cut).parameters['ffi'].default == 'SPOC'
+    source = make_cutout_source()
+    source.hdulist[0][0].header['FFI_TYPE'] = 'SPOC'
+    source.ffi = 'TICA'
+    with pytest.raises(ValueError, match='returned SPOC'):
+        source.select_sector(56)

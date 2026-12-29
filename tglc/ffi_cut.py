@@ -139,7 +139,7 @@ def _dot_wait(message, interval=0.6, done_format=None):
 
 
 class Source_cut(object):
-    def __init__(self, name, size=50, sector=None, cadence=None, limit_mag=None, transient=None, ffi='TICA',
+    def __init__(self, name, size=50, sector=None, cadence=None, limit_mag=None, transient=None, ffi='SPOC',
                  mast_timeout=3600, gaia_tap_server="https://gea.esac.esa.int/tap-server/tap"):
         """
         Source_cut object that includes all data from TESS and Gaia DR3
@@ -308,6 +308,13 @@ class Source_cut(object):
 
         index = self.sector_list.index(sector)
         hdu = self.hdulist[index]
+        delivered = str(hdu[0].header.get('FFI_TYPE') or self.ffi).strip().upper()
+        if delivered != self.ffi:
+            # TESScut stopped serving TICA in August 2025 and returns SPOC pixels
+            # (electrons/second, barycentric times) without an error.
+            raise ValueError(
+                f'Requested {self.ffi} cutouts, but TESScut returned {delivered} data. Use ffi="{delivered}".'
+            )
         self.camera = int(hdu[0].header['CAMERA'])
         self.ccd = int(hdu[0].header['CCD'])
         wcs = WCS(hdu[2].header)
@@ -456,7 +463,7 @@ class Source_cut_pseudo(object):
         self.gaia = gaia_targets
 
 
-def ffi_cut(target='', local_directory='', size=90, sector=None, limit_mag=None, transient=None, ffi='TICA',
+def ffi_cut(target='', local_directory='', size=90, sector=None, limit_mag=None, transient=None, ffi='SPOC',
             mast_timeout=3600, gaia_tap_server="https://gea.esac.esa.int/tap-server/tap"):
     """
     Function to generate Source_cut objects
