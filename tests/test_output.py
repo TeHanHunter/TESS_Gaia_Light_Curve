@@ -87,3 +87,21 @@ def test_extraction_preserves_failed_and_saturated_cadences_and_reuses_cache(tmp
     monkeypatch.setattr(module, 'fit_psf', lambda *a, **k: (_ for _ in ()).throw(AssertionError('cache miss')))
     with pytest.warns(UserWarning, match='1 of 50 ePSF fits failed'):
         assert epsf(source, local_directory=tmp_path, name='Gaia DR3 42', no_progress_bar=True, prior=prior) == outputs
+
+
+@pytest.mark.parametrize('prior', [0.1, np.float64(0.1), 1])
+def test_lc_output_writes_prior_header_for_numeric_priors(tmp_path, prior):
+    source = SimpleNamespace(
+        sector=56, camera=1, ccd=2, size=10, time=np.array([100., 100.1, 100.2]),
+        flux=np.ones((3, 10, 10)),
+        gaia=Table({'DESIGNATION': ['Gaia DR3 42'], 'ra': [100.], 'dec': [20.],
+                    'tess_mag': [12.], 'phot_g_mean_mag': [12.],
+                    'phot_bp_mean_mag': [13.], 'phot_rp_mean_mag': [11.]}),
+        tic=Table({'TIC': [123], 'dr3_source_id': [42]}))
+    vals = np.ones(3)
+    path = lc_output(source, local_directory=tmp_path, time=source.time,
+                     psf_lc=vals, aper_lc=vals, cal_psf_lc=vals, cal_aper_lc=vals,
+                     portion=0.8, bg=vals, tess_flag=np.zeros(3, dtype=int),
+                     tglc_flag=np.zeros(3, dtype=int), cadence=np.arange(3), prior=prior)
+    with fits.open(path) as hdus:
+        assert hdus[1].header['PRIOR'] == pytest.approx(float(prior))

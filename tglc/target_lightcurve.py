@@ -286,8 +286,8 @@ def lc_output(source, local_directory='', index=0, time=None, psf_lc=None, cal_p
         table_hdu.header.append(('COMMENT', f'TGLC_flags {bit}: {meaning}'), end=True)
     table_hdu.header.append(('WOTAN_WL', 1, 'wotan detrending window length'), end=True)
     table_hdu.header.append(('WOTAN_MT', 'biweight', 'wotan detrending method'), end=True)
-    if type(prior) == float:
-        table_hdu.header.append(('PRIOR', prior, 'prior of field stars'), end=True)
+    if prior is not None:
+        table_hdu.header.append(('PRIOR', float(prior), 'prior of field stars'), end=True)
 
     hdul = fits.HDUList([primary_hdu, table_hdu, image_hdu])
     hdul.writeto(source_path, overwrite=True)

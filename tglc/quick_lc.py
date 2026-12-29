@@ -322,7 +322,7 @@ def plot_lc(local_directory=None, kind='cal_aper_flux', xlow=None, xhigh=None, y
             plt.legend()
             # plt.show()
             plt.savefig(
-                plot_directory / f'TIC_{hdul[0].header["TICID"]}_sector_{hdul[0].header["SECTOR"]:04d}_{hdul[0].header.get("FFIVER", "unknown")}_{kind}.png',
+                plot_directory / f'TIC_{str(hdul[0].header.get("TICID", "")).strip() or "unknown_GaiaDR3_" + str(hdul[0].header.get("GAIADR3"))}_sector_{hdul[0].header["SECTOR"]:04d}_{hdul[0].header.get("FFIVER", "unknown")}_{kind}.png',
                 dpi=300)
             plt.close()
 

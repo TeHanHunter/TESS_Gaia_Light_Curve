@@ -289,3 +289,24 @@ def test_plot_pf_lc_uses_matching_error_header(api, tmp_path, kind, expected_err
     api["phasebin_centered"] = spy_phasebin
     api["plot_pf_lc"](local_directory=tmp_path, period=1.0, mid_transit_tbjd=0.0, kind=kind, nbins=10)
     np.testing.assert_allclose(captured["meas_err"], expected_err)
+
+
+def test_plot_lc_keeps_distinct_files_when_ticid_is_blank(api, tmp_path):
+    for gaia_id in (42, 43):
+        path = tmp_path / "lc" / "SPOC" / f"gaia_{gaia_id}.fits"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        primary = fits.PrimaryHDU()
+        primary.header.update(TICID="", GAIADR3=gaia_id, SECTOR=1, FFIVER="SPOC")
+        table = fits.BinTableHDU.from_columns([
+            fits.Column(name="time", array=[1000.0, 1001.0], format="D"),
+            fits.Column(name="cal_aper_flux", array=[1.0, 0.99], format="E"),
+            fits.Column(name="TESS_flags", array=[0, 0], format="J"),
+            fits.Column(name="TGLC_flags", array=[0, 0], format="J"),
+        ])
+        fits.HDUList([primary, table]).writeto(path)
+    api["plot_lc"](local_directory=tmp_path, ffi="SPOC")
+    plots = sorted(p.name for p in (tmp_path / "plots" / "SPOC").glob("*.png"))
+    assert plots == [
+        "TIC_unknown_GaiaDR3_42_sector_0001_SPOC_cal_aper_flux.png",
+        "TIC_unknown_GaiaDR3_43_sector_0001_SPOC_cal_aper_flux.png",
+    ]
