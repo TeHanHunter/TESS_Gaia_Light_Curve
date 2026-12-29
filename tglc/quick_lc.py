@@ -544,7 +544,8 @@ def plot_contamination(local_directory=None, gaia_dr3=None, ymin=None, ymax=None
                     ra = gaia_targets['ra'][nearby_stars[l]]
                     dec = gaia_targets['dec'][nearby_stars[l]]
                     if not np.isnan(gaia_targets['pmra'][nearby_stars[l]]):
-                        ra += gaia_targets['pmra'][nearby_stars[l]] * np.cos(np.deg2rad(dec)) * interval / 1000 / 3600
+                        # pmra already includes the cos(dec) factor
+                        ra += gaia_targets['pmra'][nearby_stars[l]] / np.cos(np.deg2rad(dec)) * interval / 1000 / 3600
                     if not np.isnan(gaia_targets['pmdec'][nearby_stars[l]]):
                         dec += gaia_targets['pmdec'][nearby_stars[l]] * interval / 1000 / 3600
                     pixel = source.wcs.all_world2pix(np.array([ra, dec]).reshape((1, 2)), 0)
