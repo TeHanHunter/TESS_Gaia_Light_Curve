@@ -17,9 +17,9 @@ def get_ephemeris_file_path(sector: int) -> Path:
         return ephemeris_data_directory / "20190101_tess_ephem.csv"
     elif 19 <= sector <= 32:
         return ephemeris_data_directory / "20200101_tess_ephem.csv"
-    elif 33 <= sector <= 45:
+    elif 33 <= sector <= 46:
         return ephemeris_data_directory / "20210101_tess_ephem.csv"
-    elif 46 <= sector <= 59:
+    elif 47 <= sector <= 59:
         return ephemeris_data_directory / "20211215_tess_ephem.csv"
     elif 60 <= sector <= 73:
         return ephemeris_data_directory / "20221201_tess_ephem.csv"
@@ -74,11 +74,23 @@ def apply_barycentric_correction(
         For instance, if `tjd` is a 1D array and `coord` is an array, the
         returned array will have 1 row per coordinate.
     """
-    input_times = Time(tjd, format="tjd", scale="tdb")
+    tjd = np.asarray(tjd, dtype=float)
+    finite = np.isfinite(tjd)
+    if not finite.any():
+        raise ValueError("Cannot correct timestamps without a finite value")
+    # astropy rejects NaN in this format; missing cadences stay missing below.
+    input_times = Time(np.where(finite, tjd, tjd[finite].flat[0]), format="tjd", scale="tdb")
 
     # Linearly interpolate spacecraft position at timestamps
     ephemeris_data_file = get_ephemeris_file_path(sector)
     tess_ephemeris = pd.read_csv(ephemeris_data_file, comment="#")
+    observed = input_times.jd
+    first, last = tess_ephemeris["JDTDB"].iloc[[0, -1]]
+    if np.any((observed < first) | (observed > last)):
+        # np.interp would silently hold the first/last spacecraft position.
+        raise ValueError(
+            f"Timestamps of sector {sector} are outside the coverage of {ephemeris_data_file.name}."
+        )
     tess_spacecraft_x = np.interp(input_times.jd, tess_ephemeris["JDTDB"], tess_ephemeris["X"])
     tess_spacecraft_y = np.interp(input_times.jd, tess_ephemeris["JDTDB"], tess_ephemeris["Y"])
     tess_spacecraft_z = np.interp(input_times.jd, tess_ephemeris["JDTDB"], tess_ephemeris["Z"])
@@ -94,7 +106,7 @@ def apply_barycentric_correction(
         format="jd",
         scale="tdb",
     )
-    return (input_times + light_travel_time_delta).tjd
+    return np.where(finite, (input_times + light_travel_time_delta).tjd, np.nan)
 
 if __name__ == "__main__":
     sector = 70
