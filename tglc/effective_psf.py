@@ -449,8 +449,9 @@ def fit_lc_float_field(A, source, star_info=None, x=np.array([]), y=np.array([])
         star_info_star = (np.repeat(star_info[star][0], 4),
                           np.array([a, a + 1, a + over_size, a + over_size + 1]).flatten(order='F'),
                           np.tile(star_info[star][2], len(a)))
-        delta_x = x[star_num] - x[star]
-        delta_y = y[star_num] - y[star]
+        # Position of this star's PSF grid relative to the target's grid.
+        delta_x = x[star] - x[star_num]
+        delta_y = y[star] - y[star_num]
         # for psf_sim
         left_shift = np.maximum(delta_x, 0)
         right_shift = np.minimum(psf_size + delta_x, psf_size)
