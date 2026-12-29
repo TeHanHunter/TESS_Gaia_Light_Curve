@@ -384,7 +384,12 @@ def epsf(source, psf_size=11, factor=2, local_directory='', target=None, cut_x=0
         x, y = x_round[i], y_round[i]
         if not (x_left <= x < x_right and y_left <= y < y_right):
             continue
-        near_edge = not (x_left + 2 <= x < x_right - 2 and y_left + 2 <= y < y_right - 2)
+        if full_frame:
+            # Interior cuts overlap by four pixels: x_left/x_right only assign each
+            # star to one cut and are not detector edges.
+            near_edge = not (2 <= x < source.size - 2 and 2 <= y < source.size - 2)
+        else:
+            near_edge = not (x_left + 2 <= x < x_right - 2 and y_left + 2 <= y < y_right - 2)
         fit_options = dict(star_info=star_info, star_num=i, factor=factor, psf_size=psf_size,
                            e_psf=e_psf, near_edge=near_edge, **mask_options)
         if prior is not None:
