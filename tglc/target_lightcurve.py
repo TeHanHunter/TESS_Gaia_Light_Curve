@@ -297,7 +297,7 @@ def lc_output(source, local_directory='', index=0, time=None, psf_lc=None, cal_p
 
 def epsf(source, psf_size=11, factor=2, local_directory='', target=None, cut_x=0, cut_y=0, sector=0, ffi='SPOC',
          limit_mag=16, edge_compression=1e-4, power=1.4, name=None, save_aper=False, no_progress_bar=False, prior=None,
-         saturation_limit=80000.0, saturation_dilation=1):
+         saturation_limit=80000.0, saturation_dilation=1, return_epsf_path=False):
     """Fit a flux-rate source and return the generated light-curve paths.
 
     Input pixels are in electrons/second. Saturation masking applies to both
@@ -439,4 +439,6 @@ def epsf(source, psf_size=11, factor=2, local_directory='', target=None, cut_x=0
             field_stars_5x5=field_stars_5x5, raw_aper_lc=raw_aper_lc, raw_psf_lc=raw_psf_lc,
             fit_fingerprint=fingerprint, fit_config=config)
         outputs.append(output)
+    if return_epsf_path:
+        return outputs, epsf_loc
     return outputs
