@@ -329,10 +329,14 @@ def ffi(ccd=1, camera=1, sector=1, size=150, local_directory='', producing_mask=
     for i, file in enumerate(tqdm(input_files)):
         try:
             with fits.open(file, mode='denywrite', memmap=False) as hdul:
-                quality.append(hdul[1].header['DQUALITY'])
-                cadence.append(hdul[0].header['FFIINDEX'])
                 flux[i] = hdul[1].data[0:2048, 44:2092]
-                time.append((hdul[1].header['TSTOP'] + hdul[1].header['TSTART']) / 2)
+                dquality = hdul[1].header['DQUALITY']
+                ffiindex = hdul[0].header['FFIINDEX']
+                mid_time = (hdul[1].header['TSTOP'] + hdul[1].header['TSTART']) / 2
+            # Append only after pixel and header reads succeed: a corrupt file is retried below.
+            quality.append(dquality)
+            cadence.append(ffiindex)
+            time.append(mid_time)
 
         except:
             print(f'Corrupted file {file}, download again ...')
@@ -340,10 +344,13 @@ def ffi(ccd=1, camera=1, sector=1, size=150, local_directory='', producing_mask=
                 f'https://mast.stsci.edu/api/v0.1/Download/file/?uri=mast:TESS/product/{os.path.basename(file)}')
             open(file, 'wb').write(response.content)
             with fits.open(file, mode='denywrite', memmap=False) as hdul:
-                quality.append(hdul[1].header['DQUALITY'])
-                cadence.append(hdul[0].header['FFIINDEX'])
                 flux[i] = hdul[1].data[0:2048, 44:2092]
-                time.append((hdul[1].header['TSTOP'] + hdul[1].header['TSTART']) / 2)
+                dquality = hdul[1].header['DQUALITY']
+                ffiindex = hdul[0].header['FFIINDEX']
+                mid_time = (hdul[1].header['TSTOP'] + hdul[1].header['TSTART']) / 2
+            quality.append(dquality)
+            cadence.append(ffiindex)
+            time.append(mid_time)
     time_order = np.argsort(np.array(time))
     input_files = [input_files[index] for index in time_order]
     time = np.array(time)[time_order]

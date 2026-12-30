@@ -87,3 +87,69 @@ def test_extraction_preserves_failed_and_saturated_cadences_and_reuses_cache(tmp
     monkeypatch.setattr(module, 'fit_psf', lambda *a, **k: (_ for _ in ()).throw(AssertionError('cache miss')))
     with pytest.warns(UserWarning, match='1 of 50 ePSF fits failed'):
         assert epsf(source, local_directory=tmp_path, name='Gaia DR3 42', no_progress_bar=True, prior=prior) == outputs
+
+
+def test_interior_full_frame_cut_border_is_not_a_detector_edge(tmp_path, monkeypatch):
+    import tglc.target_lightcurve as module
+    from tglc.ffi import Source
+
+    size, count = 40, 6
+    source = SimpleNamespace(
+        sector=56, camera=1, ccd=2, size=size, time=100 + np.arange(count) * .05,
+        cadence=np.arange(count), quality=np.zeros(count, dtype=int), ffi='SPOC', transient=None,
+        mask=np.ma.array(np.tile(1 + .01 * np.sin(np.arange(size)), (size, 1)),
+                         mask=np.zeros((size, size), bool)),
+        gaia=Table({'DESIGNATION': ['Gaia DR3 42', 'Gaia DR3 43', 'Gaia DR3 44'], 'ra': [100.] * 3,
+                    'dec': [20.] * 3, 'tess_mag': [10.] * 3, 'phot_g_mean_mag': [10.] * 3,
+                    'phot_bp_mean_mag': [11.] * 3, 'phot_rp_mean_mag': [9.] * 3,
+                    'sector_56_x': [2.2, 20.1, 1.1], 'sector_56_y': [20.3, 20.2, 30.],
+                    'tess_flux_ratio': [1.] * 3}),
+        tic=Table({'TIC': [123], 'dr3_source_id': [42]}))
+    full = Source.__new__(Source)
+    full.__dict__.update(source.__dict__)
+    full.flux = np.ones((count, size, size))
+    matrix, _, over, _, _ = module.get_psf(full)
+    yy, xx = np.indices((over, over))
+    parameters = np.r_[1000 * np.exp(-((xx - 11)**2 + (yy - 11)**2) / 8.).ravel(), [0.] * 5, [100.]]
+    full.flux[:] = (matrix[:size**2] @ parameters).reshape(size, size)
+    monkeypatch.setattr(module, 'fit_psf', lambda *args, **kwargs: parameters)
+
+    def extract(cut_x, name):
+        path, = module.epsf(full, local_directory=tmp_path / str(cut_x), cut_x=cut_x, cut_y=5, name=name,
+                            no_progress_bar=True)
+        with fits.open(path) as hdus:
+            return hdus[1].header['NEAREDGE'], hdus[1].data['psf_flux'].copy(), hdus[1].data['TGLC_flags'].copy()
+
+    near, psf_flux, flags = extract(5, 'Gaia DR3 42')
+    assert not near and np.isfinite(psf_flux).all() and not flags.any()
+    near, psf_flux, _ = extract(0, 'Gaia DR3 44')  # one pixel from the real detector edge
+    assert near and np.isnan(psf_flux).all()
+
+
+def test_transient_run_keeps_field_star_identities(tmp_path, monkeypatch):
+    import tglc.target_lightcurve as module
+
+    size, count = 40, 6
+    source = SimpleNamespace(
+        sector=56, camera=1, ccd=2, size=size, time=100 + np.arange(count) * .05,
+        cadence=np.arange(count), quality=np.zeros(count, dtype=int), ffi='SPOC', transient=None,
+        mask=np.ma.array(np.tile(1 + .01 * np.sin(np.arange(size)), (size, 1)),
+                         mask=np.zeros((size, size), bool)),
+        gaia=Table({'DESIGNATION': ['Gaia DR3 42', 'Gaia DR3 43', 'Gaia DR3 44'], 'ra': [100.] * 3,
+                    'dec': [20.] * 3, 'tess_mag': [10.] * 3, 'phot_g_mean_mag': [10.] * 3,
+                    'phot_bp_mean_mag': [11.] * 3, 'phot_rp_mean_mag': [9.] * 3,
+                    'sector_56_x': [2.2, 20.1, 1.1], 'sector_56_y': [20.3, 20.2, 30.],
+                    'tess_flux_ratio': [1.] * 3}),
+        tic=Table({'TIC': [123], 'dr3_source_id': [42]}))
+    source.gaia['DESIGNATION'][2] = 'SN 2023xyz'
+    source.gaia['sector_56_x'] = [8.2, 20.1, 30.1]
+    source.transient = ['SN 2023xyz', 100., 20.]
+    source.flux = np.ones((count, size, size))
+    matrix, _, over, _, _ = module.get_psf(source)
+    yy, xx = np.indices((over, over))
+    parameters = np.r_[1000 * np.exp(-((xx - 11)**2 + (yy - 11)**2) / 8.).ravel(), [0., 0., 100.]]
+    source.flux[:] = (matrix[:size**2] @ parameters).reshape(size, size)
+    monkeypatch.setattr(module, 'fit_psf', lambda *args, **kwargs: parameters)
+    paths = module.epsf(source, local_directory=tmp_path, no_progress_bar=True)
+    assert len(set(paths)) == 3
+    assert [fits.getheader(path)['GAIADR3'] for path in paths] == [42, 43, 'SN 2023xyz']
