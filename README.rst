@@ -24,7 +24,7 @@ TESS-Gaia Light Curve (`TGLC <https://archive.stsci.edu/hlsp/tglc>`_) is a datas
 ==================================
 Usage
 ==================================
-Historical products contain four main flux columns. TGLC 0.8.0
+Historical products contain four main flux columns. TGLC 0.8.0 and later
 also writes ``aperture_flux_raw`` and ``psf_flux_raw``, giving six flux columns.
 Check the product's processing version and available columns before choosing:
 
@@ -72,20 +72,22 @@ Users can also fit light curves using the package tglc. Using tglc, one can spec
 
   pip install tglc
   
-for the latest published release. This documentation describes 0.8.1; see
+for the latest published release. This documentation describes 0.8.2. See
 `GitHub Releases <https://github.com/TeHanHunter/TESS_Gaia_Light_Curve/releases>`_
 for published versions. To install this checkout, run
 ``python -m pip install -e .`` from the repository directory.
 The `changelog <https://github.com/TeHanHunter/TESS_Gaia_Light_Curve/blob/main/CHANGELOG.md>`_
-includes the 0.8.1 import fix. The
+lists the fixes in 0.8.2. The
 `0.8.0 release notes <https://github.com/TeHanHunter/TESS_Gaia_Light_Curve/blob/main/docs/release_0_8_0.md>`_
 describe the scientific changes, migration, and validation status; the
 `1.0 roadmap <https://github.com/TeHanHunter/TESS_Gaia_Light_Curve/blob/main/docs/release_1_0_0.md>`_
 covers later work.
 
-Version 0.8.1 fixes the NumPy typing import error reported in issue #18.
-Photometry and ePSF models are unchanged from 0.8.0, and their caches remain
-compatible; the processing version is still ``spoc-0.8.0``.
+Version 0.8.2 corrects the optional floating-neighbor fit and restores PSF
+measurements at internal full-frame tile boundaries. It also fixes faint-target
+identification, product checks, timing and plots. New files use
+``PROCVER=spoc-0.8.2``. Allow network access to refresh older cutout caches
+and time to refit the ePSF on the first run after upgrading.
 
 **Important for upgrades:** earlier public versions contained an error in the
 subpixel coordinate mapping used for bilinear interpolation. Version 0.8.0 fixes
@@ -146,10 +148,12 @@ Known Problems
 * The configurable saturation mask protects PSF fits. Its default 80000 e-/s
   cutoff and one-pixel dilation are approximate, and long bleed trails can extend
   beyond the mask. Accurate photometry of saturated targets is not established.
-* TICA remains experimental. The recommended public workflow uses SPOC inputs.
-  For precise timing, verify the target-versus-cutout reference correction;
-  SPOC timestamps are retained without a second full barycentric correction.
-* Installing 0.8.0 does not regenerate existing MAST products. Check their
+* Use ``ffi="SPOC"`` for TESScut. Older TICA requests could receive SPOC data
+  and apply an incorrect flux scale and a second time correction. Regenerate
+  affected light curves with SPOC. TICA remains experimental and requires
+  ``FFI_TYPE=TICA``. For precise timing, check the difference between the
+  cutout reference position and the target position.
+* Installing TGLC does not regenerate existing MAST products. Check their
   version, flags and flux definitions separately from newly extracted files.
 
 ==================================

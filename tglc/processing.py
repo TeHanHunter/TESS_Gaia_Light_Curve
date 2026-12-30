@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 # Increment whenever modeling, masking, or extraction semantics change.
-PROCESSING_VERSION = "spoc-0.8.0"
+PROCESSING_VERSION = "spoc-0.8.2"
 HIGH_BACKGROUND = 1
 EPSF_FAILED = 2
 SATURATED = 4

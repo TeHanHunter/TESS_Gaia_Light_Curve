@@ -9,8 +9,8 @@ both use the import name ``tglc`` and must not be installed together::
 
     python -m pip install tglc
 
-The examples below describe TGLC 0.8.0. To use this source checkout before or
-after publication, install it with ``python -m pip install -e .``.
+The examples below describe TGLC 0.8.2. To use this source checkout,
+install it with ``python -m pip install -e .``.
 A first extraction can be limited to one sector::
 
     from pathlib import Path
@@ -24,8 +24,9 @@ A first extraction can be limited to one sector::
 ``target`` accepts a positive integer TIC ID, a numeric string, or a string such
 as ``"TIC 16005254"``. These forms use the same target-resolution path. Other
 names retain the legacy resolution path; verify the output TIC and Gaia IDs.
-Archive access is required for a fresh target. A supplied directory can be a
-string or ``Path`` and needs no trailing slash. The function returns a list of
+Target resolution can contact MAST and Gaia even with a cached cutout.
+The directory can be a string or ``Path`` and needs no trailing slash.
+The function returns a list of
 FITS paths written during the call; it raises an error if no sectors are found.
 
 Extraction options
@@ -36,7 +37,8 @@ Extraction options
   The two flags cannot both be true. An explicit integer sector takes priority.
 * ``size=90`` is the cutout width in detector pixels. The ordinary Tesscut path
   supports cutouts below 100 pixels; larger cutouts need optional infrastructure.
-* ``limit_mag=16`` controls the modeling catalog magnitude limit.
+* ``limit_mag=16`` limits which field stars get light curves. An explicitly
+  selected target can be fainter. The fit can include fainter neighbors.
 * ``get_all_lc=False`` extracts the selected target; true requests field targets.
 * ``save_aper=True`` includes the decontaminated 5 by 5 pixel cube in each FITS
   primary HDU. This allows inspecting or summing a different aperture.
@@ -51,8 +53,10 @@ Extraction options
   validation across camera, CCD, and observing conditions.
 * ``mast_timeout=3600`` is the Tesscut timeout in seconds.
   ``gaia_tap_server`` can select a fallback Gaia TAP endpoint.
-* ``ffi="SPOC"`` is the recommended public workflow. ``ffi="TICA"`` remains
-  experimental and needs separate timing, header, unit, and quality validation.
+* ``tglc_lc``, ``ffi_cut`` and ``Source_cut`` default to ``ffi="SPOC"``.
+  Experimental ``ffi="TICA"`` requires ``FFI_TYPE=TICA`` and timestamps
+  within the bundled ephemeris. A TICA request may return SPOC pixels.
+  If this happens, rerun with ``ffi="SPOC"`` to preserve their units and times.
 
 Outputs, time, and quality
 --------------------------
@@ -74,8 +78,8 @@ PSF measurement from usable wings. Missing cadence identifiers are stored as
 -1 with FITS null metadata, not fabricated sequence numbers.
 
 Processing flag definitions are maintained in ``tglc.processing`` and written
-in the output headers. ``TGLCVER=0.8.0`` identifies the package and
-``PROCVER=spoc-0.8.0`` identifies the processing convention; ``FITSHASH`` and
+in the output headers. ``TGLCVER=0.8.2`` identifies the package and
+``PROCVER=spoc-0.8.2`` identifies the processing convention. ``FITSHASH`` and
 fit-setting headers describe the ePSF inputs/configuration. Check these when
 comparing runs. SPOC timestamps retain the cutout's existing barycentric
 correction. Precise timing work should verify the remaining reference-to-target
@@ -102,27 +106,28 @@ are not independently propagated per-cadence measurement uncertainties.
 Caches and reproducibility
 --------------------------
 
-Version 0.8.0 fixes an error in the subpixel coordinate mapping used for bilinear
-interpolation in ePSF fitting and target rendering. **Fitted ePSFs from 0.8.0
-and earlier versions are incompatible in both directions.** Refit the ePSF from
-the science images and rerun extraction with 0.8.0; renaming or converting an old
-cache does not fix its model coefficients. Previously generated light curves
-remain readable but retain the earlier processing until regenerated.
+Version 0.8.2 rebuilds older cutout caches to check the delivered product and
+refresh TIC matches. The new processing version also triggers an ePSF refit.
+Allow network access, disk space and time for the first run. Keep outputs from
+different versions or priors in separate directories when comparing them.
+Existing FITS files retain their original processing until regenerated.
 
-Source caches are validated against extraction configuration and schema. ePSF caches use
-``.npz`` files containing a fingerprint and fit metadata; old unvalidated
-``.npy`` caches are not a valid source for the corrected fit. Version 0.8.0
-also invalidates ePSF caches from the preparation processing convention. Changing
-inputs or model settings can require refitting. Keep enough disk space for both old and
-new outputs while comparing them, and retain raw science inputs for reproducible
-validation. ``plot_epsf`` reads the grid size from new cache metadata.
+Version 0.8.0 corrected the bilinear interpolation used in fitting and rendering.
+**Pre-0.8.0 ePSFs and 0.8.x ePSFs are incompatible in both directions.**
+Refit from the science images. Renaming or converting an older cache cannot
+correct its model coefficients.
+
+The ``.npz`` ePSF caches store a fingerprint and fit metadata. When several
+fits exist for a full-frame tile, pass the sequence returned by
+``tglc.run.lc_per_ccd`` as ``cache_paths`` to ``tglc.run.plot_epsf`` to
+select the exact caches from that run.
 
 Limitations and migration
 -------------------------
 
-Version 0.8.0 delivers corrected extraction and robustness improvements while
-retaining power 1.4 and edge_compression 1e-4. Use the raw flux columns and
-recorded offsets for custom normalization; lower scatter does not guarantee
+Version 0.8.2 retains ``power=1.4`` and ``edge_compression=1e-4``.
+Use the raw flux columns and recorded offsets for custom normalization.
+Lower scatter does not guarantee
 an accurate fractional amplitude for every target. The default saturation
 cutoff is approximate, and long bleed trails or strongly crowded fields may
 require additional masks or tailored analysis.
