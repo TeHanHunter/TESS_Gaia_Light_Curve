@@ -74,14 +74,16 @@ def apply_barycentric_correction(
         For instance, if `tjd` is a 1D array and `coord` is an array, the
         returned array will have 1 row per coordinate.
     """
-    is_masked = np.ma.isMaskedArray(tjd) or hasattr(tjd, "mask")
+    # pandas Series.mask is a method, while Astropy masked arrays expose mask data.
+    mask = getattr(tjd, "mask", None)
+    is_masked = np.ma.isMaskedArray(tjd) or (mask is not None and not callable(mask))
     if np.ma.isMaskedArray(tjd):
         tjd_masked = np.ma.asarray(tjd, dtype=float)
         input_mask = np.ma.getmaskarray(tjd_masked)
         tjd_values = np.asarray(tjd_masked.data, dtype=float)
     elif is_masked:
         tjd_values = np.asarray(getattr(tjd, "unmasked", tjd), dtype=float)
-        input_mask = np.broadcast_to(np.asarray(tjd.mask, dtype=bool), tjd_values.shape)
+        input_mask = np.broadcast_to(np.asarray(mask, dtype=bool), tjd_values.shape)
     else:
         tjd_values = np.asarray(tjd, dtype=float)
         input_mask = np.zeros(tjd_values.shape, dtype=bool)
