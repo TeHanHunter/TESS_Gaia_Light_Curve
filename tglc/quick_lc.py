@@ -450,13 +450,19 @@ def plot_pf_lc(local_directory=None, period=None, mid_transit_tbjd=None, kind='c
             q = (dat['TESS_flags'] == 0) & (dat['TGLC_flags'] == 0)
 
             if len(dat[kind]) == len(dat['time']):
+                if not np.any(q):
+                    continue
                 t = dat['time'][q]
                 f = dat[kind][q]
                 ferr = np.full(len(t), hdul[1].header[scatter_header], dtype=float)
                 if kind_key == 'aperture_flux':  # APER_ERR describes the flux before division by PORTION
                     portion = hdul[1].header.get('PORTION')
-                    if portion is not None and np.isfinite(portion) and portion > 0:
-                        ferr /= float(portion)
+                    if portion is not None:
+                        # lc_output writes the string 'NaN' for an invalid aperture fraction.
+                        portion = float(portion)
+                        if not np.isfinite(portion) or portion <= 0:
+                            continue
+                        ferr /= portion
 
                 # Scatter (phase-folded, centered on mid-transit)
                 ph = _phase_centered(t, period, mid_transit_tbjd)

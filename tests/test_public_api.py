@@ -335,3 +335,26 @@ def test_plot_lc_keeps_distinct_files_when_ticid_is_blank(api, tmp_path):
         "TIC_unknown_GaiaDR3_42_sector_0001_SPOC_cal_aper_flux.png",
         "TIC_unknown_GaiaDR3_43_sector_0001_SPOC_cal_aper_flux.png",
     ]
+
+
+@pytest.mark.parametrize("flag", [8, 0])
+def test_plot_pf_lc_skips_sector_with_invalid_portion(api, tmp_path, monkeypatch, flag):
+    for sector, portion, flux, quality in [(1, 0.8, 775., 0), (2, "NaN", np.nan, flag)]:
+        primary = fits.PrimaryHDU()
+        primary.header.update(TICID=123, SECTOR=sector, FFIVER="SPOC")
+        table = fits.BinTableHDU.from_columns([
+            fits.Column(name="time", array=[1000., 1001.], format="D"),
+            fits.Column(name="aperture_flux", array=[flux, flux], format="E"),
+            fits.Column(name="TESS_flags", array=[0, 0], format="J"),
+            fits.Column(name="TGLC_flags", array=[quality, quality], format="J"),
+        ])
+        table.header.update(APER_ERR=8., PORTION=portion)
+        fits.HDUList([primary, table]).writeto(tmp_path / f"s{sector}.fits")
+
+    bin_flux = Mock(wraps=api["phasebin_centered"])
+    api["phasebin_centered"] = bin_flux
+    monkeypatch.setattr(plt, "savefig", Mock())
+    api["plot_pf_lc"](local_directory=tmp_path, period=1., mid_transit_tbjd=1000.,
+                      kind="aperture_flux", nbins=10)
+    np.testing.assert_array_equal(bin_flux.call_args.kwargs["meas"], [775., 775.])
+    np.testing.assert_allclose(bin_flux.call_args.kwargs["meas_err"], [10., 10.])
