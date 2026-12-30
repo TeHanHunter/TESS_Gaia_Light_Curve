@@ -75,7 +75,7 @@ def tic_advanced_search_position_rows(ra=1., dec=1., radius=0.5, limit_mag=16):
                    "columns": 'ID, GAIA',
                    "filters": [
                        {"paramName": "Tmag",
-                        "values": [{"min": -10., "max": (limit_mag + 0.5)}]}],
+                        "values": [{"min": -10., "max": 100. if limit_mag is None else limit_mag + 0.5}]}],
                    "ra": ra,
                    "dec": dec,
                    "radius": radius

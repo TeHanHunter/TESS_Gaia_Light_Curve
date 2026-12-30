@@ -17,9 +17,9 @@ def get_ephemeris_file_path(sector: int) -> Path:
         return ephemeris_data_directory / "20190101_tess_ephem.csv"
     elif 19 <= sector <= 32:
         return ephemeris_data_directory / "20200101_tess_ephem.csv"
-    elif 33 <= sector <= 45:
+    elif 33 <= sector <= 46:
         return ephemeris_data_directory / "20210101_tess_ephem.csv"
-    elif 46 <= sector <= 59:
+    elif 47 <= sector <= 59:
         return ephemeris_data_directory / "20211215_tess_ephem.csv"
     elif 60 <= sector <= 73:
         return ephemeris_data_directory / "20221201_tess_ephem.csv"
@@ -74,11 +74,33 @@ def apply_barycentric_correction(
         For instance, if `tjd` is a 1D array and `coord` is an array, the
         returned array will have 1 row per coordinate.
     """
-    input_times = Time(tjd, format="tjd", scale="tdb")
+    is_masked = np.ma.isMaskedArray(tjd) or hasattr(tjd, "mask")
+    if np.ma.isMaskedArray(tjd):
+        tjd_masked = np.ma.asarray(tjd, dtype=float)
+        input_mask = np.ma.getmaskarray(tjd_masked)
+        tjd_values = np.asarray(tjd_masked.data, dtype=float)
+    elif is_masked:
+        tjd_values = np.asarray(getattr(tjd, "unmasked", tjd), dtype=float)
+        input_mask = np.broadcast_to(np.asarray(tjd.mask, dtype=bool), tjd_values.shape)
+    else:
+        tjd_values = np.asarray(tjd, dtype=float)
+        input_mask = np.zeros(tjd_values.shape, dtype=bool)
+    valid = (~input_mask) & np.isfinite(tjd_values)
+    if not valid.any():
+        raise ValueError("Cannot correct timestamps without a finite value")
+    # astropy rejects NaN in this format; missing or masked cadences stay excluded below.
+    input_times = Time(np.where(valid, tjd_values, tjd_values[valid].flat[0]), format="tjd", scale="tdb")
 
     # Linearly interpolate spacecraft position at timestamps
     ephemeris_data_file = get_ephemeris_file_path(sector)
     tess_ephemeris = pd.read_csv(ephemeris_data_file, comment="#")
+    observed = input_times.jd
+    first, last = tess_ephemeris["JDTDB"].iloc[[0, -1]]
+    if np.any(((observed < first) | (observed > last)) & valid):
+        # np.interp would silently hold the first/last spacecraft position.
+        raise ValueError(
+            f"Timestamps of sector {sector} are outside the coverage of {ephemeris_data_file.name}."
+        )
     tess_spacecraft_x = np.interp(input_times.jd, tess_ephemeris["JDTDB"], tess_ephemeris["X"])
     tess_spacecraft_y = np.interp(input_times.jd, tess_ephemeris["JDTDB"], tess_ephemeris["Y"])
     tess_spacecraft_z = np.interp(input_times.jd, tess_ephemeris["JDTDB"], tess_ephemeris["Z"])
@@ -94,7 +116,10 @@ def apply_barycentric_correction(
         format="jd",
         scale="tdb",
     )
-    return (input_times + light_travel_time_delta).tjd
+    corrected = np.where(valid, (input_times + light_travel_time_delta).tjd, np.nan)
+    if is_masked:
+        return np.ma.array(corrected, mask=np.broadcast_to(input_mask, corrected.shape).copy(), copy=False)
+    return corrected
 
 if __name__ == "__main__":
     sector = 70

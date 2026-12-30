@@ -351,3 +351,110 @@ def test_direct_cutout_tic_forms_share_one_source_cache(tmp_path, monkeypatch):
         assert source._tglc_cache_config['target'] == 'TIC 123'
     assert names == ['TIC 123']
     assert [path.name for path in (tmp_path / 'source').iterdir()] == ['source_SPOC_TIC 123_sector_56.pkl']
+
+
+def test_cutout_product_must_match_the_request():
+    import inspect
+
+    module = importlib.import_module('tglc.ffi_cut')
+    assert inspect.signature(module.Source_cut).parameters['ffi'].default == 'SPOC'
+    assert inspect.signature(module.ffi_cut).parameters['ffi'].default == 'SPOC'
+    source = make_cutout_source()
+    source.hdulist[0][0].header['FFI_TYPE'] = 'SPOC'
+    source.ffi = 'TICA'
+    with pytest.raises(ValueError, match='returned SPOC'):
+        source.select_sector(56)
+
+
+def test_select_sector_validates_product_before_same_sector_early_return():
+    source = make_cutout_source()
+    source.hdulist[0][0].header['FFI_TYPE'] = 'SPOC'
+    source.ffi = 'TICA'
+    source.sector = 56
+    with pytest.raises(ValueError, match='returned SPOC'):
+        source.select_sector(56)
+
+
+@pytest.mark.parametrize('ffi_type', [None, '   '])
+def test_missing_ffi_type_is_rejected_in_tica_mode_and_readable_in_spoc_mode(ffi_type):
+    source = make_cutout_source()
+    if ffi_type is not None:
+        source.hdulist[0][0].header['FFI_TYPE'] = ffi_type
+    source.ffi = 'TICA'
+    with pytest.raises(ValueError, match='FFI_TYPE'):
+        source.select_sector(56)
+    assert source.sector == 0
+
+    legacy_spoc = make_cutout_source()
+    if ffi_type is not None:
+        legacy_spoc.hdulist[0][0].header['FFI_TYPE'] = ffi_type
+    legacy_spoc.ffi = 'SPOC'
+    legacy_spoc.select_sector(56)
+    np.testing.assert_allclose(legacy_spoc.flux[:, 2, 2], 1.0)
+
+
+def test_verified_tica_cutout_applies_tica_flux_conversion():
+    source = make_cutout_source()
+    source.hdulist[0][0].header['FFI_TYPE'] = 'TICA'
+    source.ffi = 'TICA'
+    source.select_sector(56)
+    np.testing.assert_allclose(source.flux[:, 2, 2], 1.0 / (200 * 0.8 * 0.99))
+
+
+def test_pre_fix_cutout_cache_without_revision_is_rebuilt(tmp_path, monkeypatch):
+    module = importlib.import_module('tglc.ffi_cut')
+    cache = tmp_path / 'source' / 'source_TICA_TIC 123_sector_56.pkl'
+    cache.parent.mkdir()
+    pre_fix_config = {
+        'source_schema': SOURCE_SCHEMA_VERSION, 'catalog': 'Gaia DR3',
+        'target': 'TIC 123', 'ffi': 'TICA', 'size': 30, 'sector': 56,
+        'limit_mag': 16, 'transient': None,
+    }
+    stale = SimpleNamespace(sector_table='stale', _tglc_cache_config=pre_fix_config)
+    with cache.open('wb') as stream:
+        pickle.dump(stale, stream)
+    calls = []
+    def build(*args, **kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(sector_table='rebuilt')
+    monkeypatch.setattr(module, 'Source_cut', build)
+    kwargs = dict(target='TIC 123', local_directory=tmp_path, sector=56, size=30, limit_mag=16, ffi='TICA')
+    with pytest.warns(UserWarning, match='Rebuilding incompatible source cache'):
+        rebuilt = module.ffi_cut(**kwargs)
+    assert rebuilt.sector_table == 'rebuilt'
+    assert len(calls) == 1
+    reused = module.ffi_cut(**kwargs)
+    assert reused.sector_table == 'rebuilt'
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize('limit_mag', [None, 16])
+def test_tic_query_accepts_no_limit_and_keeps_a_faint_target(monkeypatch, limit_mag):
+    import json
+
+    ffi_module, module = importlib.import_module('tglc.ffi'), importlib.import_module('tglc.ffi_cut')
+    stars = [(1, '11', 12.), (2, '22', 18.)]
+    calls = []
+
+    def query(request):
+        limit = request['params']['filters'][0]['values'][0]['max']
+        calls.append(limit)
+        rows = [{'ID': tic, 'GAIA': gaia} for tic, gaia, mag in stars if mag <= limit]
+        return None, json.dumps({'fields': [{'name': 'ID', 'type': 'int'}, {'name': 'GAIA', 'type': 'string'}],
+                                 'data': rows})
+
+    seen = {}
+
+    def crossmatch(table, **kwargs):
+        seen['tic'] = sorted(int(i) for i in table['ID'])
+        raise RuntimeError('stop before the image download')
+
+    monkeypatch.setattr(ffi_module, 'mast_query', query)
+    monkeypatch.setattr(module, 'convert_gaia_id', crossmatch)
+    monkeypatch.setattr(module.Catalogs, 'query_object', lambda *a, **k: Table({'ra': [100.], 'dec': [20.]}))
+    monkeypatch.setattr(module.Gaia, 'cone_search_async',
+                        lambda *a, **k: SimpleNamespace(get_results=lambda: Table({'ra': [100.]})))
+    with pytest.raises(RuntimeError, match='stop before'):
+        module.Source_cut('TIC 2', sector=1, limit_mag=limit_mag)
+    assert seen['tic'] == [1, 2]
+    assert len(calls) == (1 if limit_mag is None else 2)

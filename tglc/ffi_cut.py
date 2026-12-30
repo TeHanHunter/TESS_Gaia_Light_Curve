@@ -17,7 +17,7 @@ from astroquery.mast import Tesscut
 from astroquery.mast import Catalogs
 from astroquery.utils.tap.core import TapPlus
 from astropy.coordinates import SkyCoord
-from astropy.table import Table, hstack, Column
+from astropy.table import Table, hstack, vstack, Column
 from astropy.wcs import WCS
 from tglc.ffi import tic_advanced_search_position_rows, convert_gaia_id
 from tglc.astrometry import (
@@ -32,6 +32,7 @@ except ImportError:
 
 Gaia.ROW_LIMIT = -1
 Gaia.MAIN_GAIA_TABLE = "gaiadr3.gaia_source"
+CUTOUT_CACHE_REVISION = 2  # invalidates pre-fix cutout caches (unvalidated FFI_TYPE, truncated TIC)
 
 
 def _normalize_tic_target(target):
@@ -139,7 +140,7 @@ def _dot_wait(message, interval=0.6, done_format=None):
 
 
 class Source_cut(object):
-    def __init__(self, name, size=50, sector=None, cadence=None, limit_mag=None, transient=None, ffi='TICA',
+    def __init__(self, name, size=50, sector=None, cadence=None, limit_mag=None, transient=None, ffi='SPOC',
                  mast_timeout=3600, gaia_tap_server="https://gea.esac.esa.int/tap-server/tap"):
         """
         Source_cut object that includes all data from TESS and Gaia DR3
@@ -250,6 +251,16 @@ class Source_cut(object):
                 radius=(self.size + 2) * 21 * 0.707 / 3600,
                 limit_mag=limit_mag
             )
+            if limit_mag is not None:
+                # The magnitude cut must not remove the identity of the target itself.
+                nearby = tic_advanced_search_position_rows(ra=ra, dec=dec, radius=2 * 21 / 3600, limit_mag=None)
+                if len(nearby):
+                    if len(catalogdata_tic):
+                        nearby = nearby[~np.isin(nearby['ID'], catalogdata_tic['ID'])]
+                        if len(nearby):
+                            catalogdata_tic = vstack([catalogdata_tic, nearby])
+                    else:
+                        catalogdata_tic = nearby
         print(f'Found {len(catalogdata_tic)} TIC objects.')
         with _dot_wait('Crossmatching TIC -> Gaia DR3 (this may take a while)'):
             self.tic = convert_gaia_id(catalogdata_tic, gaia_tap_server=gaia_tap_server)
@@ -299,15 +310,31 @@ class Source_cut(object):
         :param sector: int, required
         TESS sector number
         """
-        if self.sector == sector:
-            print(f'Already in sector {sector}.')
-            return
-        elif sector not in self.sector_table['sector']:
+        if sector not in self.sector_table['sector']:
             print(f'Sector {sector} does not cover this region. Please refer to sector table.')
             return
 
         index = self.sector_list.index(sector)
         hdu = self.hdulist[index]
+        requested = str(self.ffi).strip().upper()
+        raw_type = hdu[0].header.get('FFI_TYPE')
+        delivered = '' if raw_type is None else str(raw_type).strip().upper()
+        if not delivered:
+            if requested == 'TICA':
+                raise ValueError(
+                    'Requested TICA cutouts, but the cutout header has no FFI_TYPE metadata '
+                    'to verify the product. Refusing to apply the TICA flux conversion; '
+                    'use ffi="SPOC" for legacy cutouts.'
+                )
+        elif delivered != requested:
+            # TESScut stopped serving TICA in August 2025 and returns SPOC pixels
+            # (electrons/second, barycentric times) without an error.
+            raise ValueError(
+                f'Requested {requested} cutouts, but TESScut returned {delivered} data. Use ffi="{delivered}".'
+            )
+        if self.sector == sector:
+            print(f'Already in sector {sector}.')
+            return
         self.camera = int(hdu[0].header['CAMERA'])
         self.ccd = int(hdu[0].header['CCD'])
         wcs = WCS(hdu[2].header)
@@ -456,7 +483,7 @@ class Source_cut_pseudo(object):
         self.gaia = gaia_targets
 
 
-def ffi_cut(target='', local_directory='', size=90, sector=None, limit_mag=None, transient=None, ffi='TICA',
+def ffi_cut(target='', local_directory='', size=90, sector=None, limit_mag=None, transient=None, ffi='SPOC',
             mast_timeout=3600, gaia_tap_server="https://gea.esac.esa.int/tap-server/tap"):
     """
     Function to generate Source_cut objects
@@ -475,7 +502,8 @@ def ffi_cut(target='', local_directory='', size=90, sector=None, limit_mag=None,
     if ffi not in {'SPOC', 'TICA'}:
         raise ValueError('ffi must be either SPOC or TICA')
     source_config = {
-        'source_schema': SOURCE_SCHEMA_VERSION, 'catalog': 'Gaia DR3',
+        'source_schema': SOURCE_SCHEMA_VERSION, 'cutout_cache_revision': CUTOUT_CACHE_REVISION,
+        'catalog': 'Gaia DR3',
         'target': str(target), 'ffi': ffi, 'size': int(size), 'sector': sector,
         'limit_mag': limit_mag, 'transient': transient,
     }
