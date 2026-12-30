@@ -13,6 +13,10 @@ Each file has a set of sectors it is meant to be used for:
 - Sectors 74-87: [20231201_tess_ephem.csv](20231201_tess_ephem.csv)
 - Sectors 88-101: [20241201_tess_ephem.csv](20241201_tess_ephem.csv)
 
+The last file ends at TJD 4071.5 (2026-01-31 00:00 TDB). A sector assignment
+does not guarantee coverage of every timestamp. The spacecraft correction
+rejects finite times outside the assigned file's range.
+
 ## Downloading the files
 
 At the start of every year, we need to add a TESS predicted ephemeris file so we can correct spacecraft time to BJD TDB.These ephemerides are downloaded from the horizons website: <https://ssd.jpl.nasa.gov/horizons.cgi>

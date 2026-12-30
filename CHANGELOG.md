@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.8.2
+
+- Correct the positions of neighbors in the optional floating-neighbor PSF fit.
+  Restore PSF measurements for stars at internal full-frame tile boundaries,
+  preserve field-star IDs in transient runs, and keep metadata aligned when a
+  corrupt FFI is downloaded again. The default remains `prior=None`. (#23)
+- Default `Source_cut` and `ffi_cut` to SPOC. Require a verified TICA product
+  before applying TICA conversions. Keep faint targets in the TIC crossmatch
+  and support direct cutout calls with `limit_mag=None`. (#24)
+- Correct the Sector 46 spacecraft ephemeris selection, reject times outside
+  ephemeris coverage, and preserve missing and masked timestamps. Accept pandas
+  Series as well as NumPy and Astropy time arrays. (#24)
+- Use the fitted ePSF cache and its grid size for full-frame plots. Correct
+  phase-folded flux scales and scatter estimates, proper-motion arrows, plot
+  filenames and numeric `PRIOR` headers. (#25)
+
+**Upgrading.** New FITS products carry `TGLCVER=0.8.2` and `PROCVER=spoc-0.8.2`.
+Allow network access for the first cutout cache refresh and time to refit
+the ePSF. Rerun affected extractions to update existing files. In particular,
+older TICA requests could receive SPOC data and apply an incorrect flux scale
+and a second time correction. Regenerate these light curves with `ffi="SPOC"`.
+
 ## 0.8.1
 
 - Fix issue #18: explicitly import `ArrayLike` from `numpy.typing` so importing
