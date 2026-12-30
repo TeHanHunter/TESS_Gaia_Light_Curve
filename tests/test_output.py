@@ -153,3 +153,21 @@ def test_transient_run_keeps_field_star_identities(tmp_path, monkeypatch):
     paths = module.epsf(source, local_directory=tmp_path, no_progress_bar=True)
     assert len(set(paths)) == 3
     assert [fits.getheader(path)['GAIADR3'] for path in paths] == [42, 43, 'SN 2023xyz']
+
+
+@pytest.mark.parametrize('prior', [0.1, np.float64(0.1), 1])
+def test_lc_output_writes_prior_header_for_numeric_priors(tmp_path, prior):
+    source = SimpleNamespace(
+        sector=56, camera=1, ccd=2, size=10, time=np.array([100., 100.1, 100.2]),
+        flux=np.ones((3, 10, 10)),
+        gaia=Table({'DESIGNATION': ['Gaia DR3 42'], 'ra': [100.], 'dec': [20.],
+                    'tess_mag': [12.], 'phot_g_mean_mag': [12.],
+                    'phot_bp_mean_mag': [13.], 'phot_rp_mean_mag': [11.]}),
+        tic=Table({'TIC': [123], 'dr3_source_id': [42]}))
+    vals = np.ones(3)
+    path = lc_output(source, local_directory=tmp_path, time=source.time,
+                     psf_lc=vals, aper_lc=vals, cal_psf_lc=vals, cal_aper_lc=vals,
+                     portion=0.8, bg=vals, tess_flag=np.zeros(3, dtype=int),
+                     tglc_flag=np.zeros(3, dtype=int), cadence=np.arange(3), prior=prior)
+    with fits.open(path) as hdus:
+        assert hdus[1].header['PRIOR'] == pytest.approx(float(prior))

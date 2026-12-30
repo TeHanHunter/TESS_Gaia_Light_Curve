@@ -322,7 +322,7 @@ def plot_lc(local_directory=None, kind='cal_aper_flux', xlow=None, xhigh=None, y
             plt.legend()
             # plt.show()
             plt.savefig(
-                plot_directory / f'TIC_{hdul[0].header["TICID"]}_sector_{hdul[0].header["SECTOR"]:04d}_{hdul[0].header.get("FFIVER", "unknown")}_{kind}.png',
+                plot_directory / f'TIC_{str(hdul[0].header.get("TICID", "")).strip() or "unknown_GaiaDR3_" + str(hdul[0].header.get("GAIADR3"))}_sector_{hdul[0].header["SECTOR"]:04d}_{hdul[0].header.get("FFIVER", "unknown")}_{kind}.png',
                 dpi=300)
             plt.close()
 
@@ -429,6 +429,17 @@ def plot_pf_lc(local_directory=None, period=None, mid_transit_tbjd=None, kind='c
     ticid = None
     n_used = 0
 
+    kind_key = str(kind).lower()
+    scatter_header = {
+        'cal_aper_flux': 'CAPE_ERR',
+        'cal_psf_flux': 'CPSF_ERR',
+        'aperture_flux': 'APER_ERR',
+        'psf_flux': 'PSF_ERR',
+        'aperture_flux_raw': 'APER_ERR',
+        'psf_flux_raw': 'PSF_ERR',
+    }.get(kind_key, 'CAPE_ERR')
+    is_flux_rate = kind_key in {'aperture_flux', 'psf_flux', 'aperture_flux_raw', 'psf_flux_raw'}
+
     for path in files:
         with fits.open(path, mode='denywrite') as hdul:
             hdr = hdul[0].header
@@ -439,9 +450,19 @@ def plot_pf_lc(local_directory=None, period=None, mid_transit_tbjd=None, kind='c
             q = (dat['TESS_flags'] == 0) & (dat['TGLC_flags'] == 0)
 
             if len(dat[kind]) == len(dat['time']):
+                if not np.any(q):
+                    continue
                 t = dat['time'][q]
                 f = dat[kind][q]
-                ferr = np.full(len(t), hdul[1].header['CAPE_ERR'], dtype=float)
+                ferr = np.full(len(t), hdul[1].header[scatter_header], dtype=float)
+                if kind_key == 'aperture_flux':  # APER_ERR describes the flux before division by PORTION
+                    portion = hdul[1].header.get('PORTION')
+                    if portion is not None:
+                        # lc_output writes the string 'NaN' for an invalid aperture fraction.
+                        portion = float(portion)
+                        if not np.isfinite(portion) or portion <= 0:
+                            continue
+                        ferr /= portion
 
                 # Scatter (phase-folded, centered on mid-transit)
                 ph = _phase_centered(t, period, mid_transit_tbjd)
@@ -467,7 +488,6 @@ def plot_pf_lc(local_directory=None, period=None, mid_transit_tbjd=None, kind='c
     )
     plt.errorbar(ph_c, f_c, f_cerr, c='r', ls='', elinewidth=1.5,
                  marker='.', ms=8, zorder=3, label='All sectors (binned)')
-    plt.ylim(0., 2.)
     plt.legend()
     title = f'TIC_{ticid} with {n_used} sector(s) of data, {kind}'
     plt.title(title)
@@ -475,10 +495,29 @@ def plot_pf_lc(local_directory=None, period=None, mid_transit_tbjd=None, kind='c
     # Zoom ±1% of period around transit (now at phase 0)
     dphi = 0.05  # = 1% of phase since centered
     plt.xlim(-dphi, dphi)
-    plt.vlines(x=0.0, ymin=0, ymax=2, ls='dotted', colors='grey')
+    if is_flux_rate:
+        ph_all = _phase_centered(t_all, period, mid_transit_tbjd)
+        in_window = (ph_all >= -dphi) & (ph_all <= dphi)
+        y_parts = [f_all[in_window & np.isfinite(f_all)]]
+        in_bins = (ph_c >= -dphi) & (ph_c <= dphi)
+        if np.any(in_bins):
+            err = np.where(np.isfinite(f_cerr[in_bins]), f_cerr[in_bins], 0.0)
+            y_parts.append((f_c[in_bins] - err)[np.isfinite(f_c[in_bins] - err)])
+            y_parts.append((f_c[in_bins] + err)[np.isfinite(f_c[in_bins] + err)])
+        y_visible = np.concatenate(y_parts)
+        if not y_visible.size:
+            y_visible = f_all[np.isfinite(f_all)]
+        if y_visible.size:
+            ymin, ymax = float(np.min(y_visible)), float(np.max(y_visible))
+            pad = 0.05 * (ymax - ymin) if ymax > ymin else max(0.05 * abs(ymin), 1.0)
+            plt.ylim(ymin - pad, ymax + pad)
+        plt.ylabel('Flux (e-/s)')
+    else:
+        plt.ylim(0., 2.)
+        plt.ylabel('Normalized flux')
+    plt.axvline(x=0.0, ls='dotted', color='grey')
 
     plt.xlabel('Phase (centered at mid-transit)')
-    plt.ylabel('Normalized flux')
     plt.tight_layout()
     plt.savefig(f'{local_directory}/plots/{title}.png', dpi=300)
     plt.close(fig)
@@ -544,7 +583,8 @@ def plot_contamination(local_directory=None, gaia_dr3=None, ymin=None, ymax=None
                     ra = gaia_targets['ra'][nearby_stars[l]]
                     dec = gaia_targets['dec'][nearby_stars[l]]
                     if not np.isnan(gaia_targets['pmra'][nearby_stars[l]]):
-                        ra += gaia_targets['pmra'][nearby_stars[l]] * np.cos(np.deg2rad(dec)) * interval / 1000 / 3600
+                        # pmra already includes the cos(dec) factor
+                        ra += gaia_targets['pmra'][nearby_stars[l]] / np.cos(np.deg2rad(dec)) * interval / 1000 / 3600
                     if not np.isnan(gaia_targets['pmdec'][nearby_stars[l]]):
                         dec += gaia_targets['pmdec'][nearby_stars[l]] * interval / 1000 / 3600
                     pixel = source.wcs.all_world2pix(np.array([ra, dec]).reshape((1, 2)), 0)

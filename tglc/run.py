@@ -11,7 +11,10 @@ os.environ["MKL_NUM_THREADS"] = "1"
 os.environ["NUMEXPR_NUM_THREADS"] = "1"
 os.environ["OMP_NUM_THREADS"] = "1"
 
+import json
 import pickle
+from collections.abc import Mapping
+from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
 import multiprocessing
@@ -28,8 +31,10 @@ def lc_per_cut(i, camccd='', local_directory=''):
     cut_y = i % 14
     with open(f'{local_directory}source/{camccd}/source_{cut_x:02d}_{cut_y:02d}.pkl', 'rb') as input_:
         source = pickle.load(input_)
-    epsf(source, psf_size=11, factor=2, cut_x=cut_x, cut_y=cut_y, sector=source.sector, power=1.4,
-         local_directory=local_directory, limit_mag=16, save_aper=False, no_progress_bar=True)
+    _, epsf_path = epsf(source, psf_size=11, factor=2, cut_x=cut_x, cut_y=cut_y, sector=source.sector, power=1.4,
+                        local_directory=local_directory, limit_mag=16, save_aper=False, no_progress_bar=True,
+                        return_epsf_path=True)
+    return epsf_path
     # residual =
     # np.save(f'/home/tehan/cosmos/MKI/Roland/{cut_x:02d}_{cut_y:02d}.npy', residual)
     # fig = plt.figure(constrained_layout=False, figsize=(8, 8))
@@ -52,22 +57,55 @@ def lc_per_cut(i, camccd='', local_directory=''):
 def lc_per_ccd(camccd='1-1', local_directory=''):
     os.makedirs(f'{local_directory}epsf/{camccd}/', exist_ok=True)
     with Pool() as p:
-        p.map(partial(lc_per_cut, camccd=camccd, local_directory=local_directory), range(196))
+        return p.map(partial(lc_per_cut, camccd=camccd, local_directory=local_directory), range(196))
 
 
-def plot_epsf(sector=1, camccd='', local_directory=''):
+def _resolve_epsf_cache(cut_x, cut_y, i, sector, camccd, local_directory, cache_paths):
+    if cache_paths is not None:
+        if isinstance(cache_paths, Mapping):
+            if (cut_x, cut_y) in cache_paths:
+                return Path(cache_paths[(cut_x, cut_y)])
+            if i in cache_paths:
+                return Path(cache_paths[i])
+            raise KeyError(f'Missing ePSF cache path for cut ({cut_x:02d}, {cut_y:02d})')
+        return Path(cache_paths[i])
+    pattern = str(Path(local_directory) / 'epsf' / 'SPOC' / camccd /
+                  f'epsf_{cut_x:02d}_{cut_y:02d}_sector_{sector}_*.npz')
+    caches = sorted(glob(pattern))
+    if not caches:
+        raise FileNotFoundError(f'No ePSF cache matching {pattern}')
+    if len(caches) > 1:
+        raise ValueError(
+            f'Multiple ePSF caches match {pattern}: {caches}. '
+            'Pass cache_paths to select the caches from a specific run.'
+        )
+    return Path(caches[0])
+
+
+def plot_epsf(sector=1, camccd='', local_directory='', cache_paths=None):
+    if cache_paths is not None and not isinstance(cache_paths, Mapping):
+        cache_paths = list(cache_paths)
+        if len(cache_paths) != 196:
+            raise ValueError(f'Expected 196 ePSF cache paths, got {len(cache_paths)}')
+    resolved_paths = [
+        _resolve_epsf_cache(i // 14, i % 14, i, sector, camccd, local_directory, cache_paths)
+        for i in range(196)
+    ]
     fig = plt.figure(constrained_layout=False, figsize=(20, 9))
     gs = fig.add_gridspec(14, 30)
     gs.update(wspace=0.05, hspace=0.05)
-    for i in range(196):
+    for i, cache_path in enumerate(resolved_paths):
         cut_x = i // 14
         cut_y = i % 14
-        psf = np.load(f'{local_directory}epsf/{camccd}/epsf_{cut_x:02d}_{cut_y:02d}_sector_{sector}_{camccd}.npy')
+        with np.load(cache_path, allow_pickle=False) as cache:
+            metadata = json.loads(str(cache['metadata'].item()))
+            width = metadata['psf_size'] * metadata['factor'] + 1
+            psf = cache['e_psf']
         cmap = 'bone'
         if np.isnan(psf).any():
             cmap = 'inferno'
         ax = fig.add_subplot(gs[13 - cut_y, cut_x])
-        ax.imshow(psf[0, :23 ** 2].reshape(23, 23), cmap=cmap, origin='lower')
+        ax.imshow(psf[0, :width ** 2].reshape(width, width), cmap=cmap, origin='lower')
         ax.set_yticklabels([])
         ax.set_xticklabels([])
         ax.tick_params(axis='x', bottom=False)
@@ -81,6 +119,7 @@ def plot_epsf(sector=1, camccd='', local_directory=''):
     fig.text(0.09, 0.5, 'CUT Y (0-13)', va='center', rotation='vertical')
     fig.suptitle(f'ePSF for sector:{sector} camera-ccd:{camccd}', x=0.5, y=0.92, size=20)
     plt.savefig(f'{local_directory}log/epsf_sector_{sector}_{camccd}.png', bbox_inches='tight', dpi=300)
+    plt.close(fig)
 
 
 if __name__ == '__main__':
@@ -89,7 +128,7 @@ if __name__ == '__main__':
     local_directory = f'/home/tehan/data/sector{sector:04d}/'
     for i in range(16):
         name = f'{1 + i // 4}-{1 + i % 4}'
-        lc_per_ccd(camccd=name, local_directory=local_directory)
-        plot_epsf(sector=sector, camccd=name, local_directory=local_directory)
+        cache_paths = lc_per_ccd(camccd=name, local_directory=local_directory)
+        plot_epsf(sector=sector, camccd=name, local_directory=local_directory, cache_paths=cache_paths)
     # name = f'1-3'
     # lc_per_cut(169, camccd=name, local_directory=local_directory)
