@@ -256,23 +256,29 @@ def test_plot_contamination_proper_motion_arrow_divides_by_cos_dec(api, tmp_path
     np.testing.assert_allclose(drawn_dx, expected_dx, rtol=1e-2)
 
 
-@pytest.mark.parametrize("kind, expected_err", [
-    ("cal_aper_flux", 0.01),
-    ("cal_psf_flux", 0.05),
-    ("aperture_flux", 10.0 / 0.8),
-    ("psf_flux", 20.0),
+@pytest.mark.parametrize("kind, expected_err, is_flux_rate", [
+    ("cal_aper_flux", 0.01, False),
+    ("CAL_PSF_FLUX", 0.05, False),
+    ("aperture_flux", 10.0 / 0.8, True),
+    ("APERTURE_FLUX", 10.0 / 0.8, True),
+    ("psf_flux", 20.0, True),
+    ("aperture_flux_raw", 10.0, True),
+    ("PSF_FLUX_RAW", 20.0, True),
 ])
-def test_plot_pf_lc_uses_matching_error_header(api, tmp_path, kind, expected_err):
+def test_plot_pf_lc_uses_matching_error_header_and_axis_scale(api, tmp_path, monkeypatch, kind, expected_err, is_flux_rate):
     n = 40
     time = np.linspace(0.0, 1.0, n, endpoint=False)
+    flux_rate = 775.0 + np.linspace(-5.0, 5.0, n)
     primary = fits.PrimaryHDU()
-    primary.header.update(TICID="1", SECTOR=1, FFIVER="SPOC")
+    primary.header.update(TICID="1", SECTOR=74, FFIVER="SPOC")
     table = fits.BinTableHDU.from_columns([
         fits.Column(name="time", array=time, format="D"),
         fits.Column(name="cal_aper_flux", array=np.ones(n), format="E"),
         fits.Column(name="cal_psf_flux", array=np.ones(n), format="E"),
-        fits.Column(name="aperture_flux", array=np.full(n, 1000.0), format="E"),
-        fits.Column(name="psf_flux", array=np.full(n, 1000.0), format="E"),
+        fits.Column(name="aperture_flux", array=flux_rate, format="E"),
+        fits.Column(name="psf_flux", array=flux_rate, format="E"),
+        fits.Column(name="aperture_flux_raw", array=flux_rate, format="E"),
+        fits.Column(name="psf_flux_raw", array=flux_rate, format="E"),
         fits.Column(name="TESS_flags", array=np.zeros(n, dtype=np.int32), format="J"),
         fits.Column(name="TGLC_flags", array=np.zeros(n, dtype=np.int32), format="J"),
     ])
@@ -286,9 +292,28 @@ def test_plot_pf_lc_uses_matching_error_header(api, tmp_path, kind, expected_err
         captured.update(kwargs)
         return orig_phasebin(**kwargs)
 
+    orig_savefig = plt.savefig
+
+    def spy_savefig(*args, **kwargs):
+        ax = plt.gca()
+        captured["ylim"] = ax.get_ylim()
+        captured["ylabel"] = ax.get_ylabel()
+        return orig_savefig(*args, **kwargs)
+
     api["phasebin_centered"] = spy_phasebin
+    monkeypatch.setattr(plt, "savefig", spy_savefig)
     api["plot_pf_lc"](local_directory=tmp_path, period=1.0, mid_transit_tbjd=0.0, kind=kind, nbins=10)
     np.testing.assert_allclose(captured["meas_err"], expected_err)
+    ymin, ymax = captured["ylim"]
+    if is_flux_rate:
+        phase = api["_phase_centered"](time, 1.0, 0.0)
+        in_window = flux_rate[(phase >= -0.05) & (phase <= 0.05)]
+        assert ymin > 2.0
+        assert ymin <= in_window.min() and ymax >= in_window.max()
+        assert "e-/s" in captured["ylabel"]
+    else:
+        assert (ymin, ymax) == (0.0, 2.0)
+        assert captured["ylabel"] == "Normalized flux"
 
 
 def test_plot_lc_keeps_distinct_files_when_ticid_is_blank(api, tmp_path):
