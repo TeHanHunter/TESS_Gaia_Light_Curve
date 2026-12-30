@@ -375,6 +375,32 @@ def test_select_sector_validates_product_before_same_sector_early_return():
         source.select_sector(56)
 
 
+@pytest.mark.parametrize('ffi_type', [None, '   '])
+def test_missing_ffi_type_is_rejected_in_tica_mode_and_readable_in_spoc_mode(ffi_type):
+    source = make_cutout_source()
+    if ffi_type is not None:
+        source.hdulist[0][0].header['FFI_TYPE'] = ffi_type
+    source.ffi = 'TICA'
+    with pytest.raises(ValueError, match='FFI_TYPE'):
+        source.select_sector(56)
+    assert source.sector == 0
+
+    legacy_spoc = make_cutout_source()
+    if ffi_type is not None:
+        legacy_spoc.hdulist[0][0].header['FFI_TYPE'] = ffi_type
+    legacy_spoc.ffi = 'SPOC'
+    legacy_spoc.select_sector(56)
+    np.testing.assert_allclose(legacy_spoc.flux[:, 2, 2], 1.0)
+
+
+def test_verified_tica_cutout_applies_tica_flux_conversion():
+    source = make_cutout_source()
+    source.hdulist[0][0].header['FFI_TYPE'] = 'TICA'
+    source.ffi = 'TICA'
+    source.select_sector(56)
+    np.testing.assert_allclose(source.flux[:, 2, 2], 1.0 / (200 * 0.8 * 0.99))
+
+
 def test_pre_fix_cutout_cache_without_revision_is_rebuilt(tmp_path, monkeypatch):
     module = importlib.import_module('tglc.ffi_cut')
     cache = tmp_path / 'source' / 'source_TICA_TIC 123_sector_56.pkl'

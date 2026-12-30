@@ -316,12 +316,21 @@ class Source_cut(object):
 
         index = self.sector_list.index(sector)
         hdu = self.hdulist[index]
-        delivered = str(hdu[0].header.get('FFI_TYPE') or self.ffi).strip().upper()
-        if delivered != self.ffi:
+        requested = str(self.ffi).strip().upper()
+        raw_type = hdu[0].header.get('FFI_TYPE')
+        delivered = '' if raw_type is None else str(raw_type).strip().upper()
+        if not delivered:
+            if requested == 'TICA':
+                raise ValueError(
+                    'Requested TICA cutouts, but the cutout header has no FFI_TYPE metadata '
+                    'to verify the product. Refusing to apply the TICA flux conversion; '
+                    'use ffi="SPOC" for legacy cutouts.'
+                )
+        elif delivered != requested:
             # TESScut stopped serving TICA in August 2025 and returns SPOC pixels
             # (electrons/second, barycentric times) without an error.
             raise ValueError(
-                f'Requested {self.ffi} cutouts, but TESScut returned {delivered} data. Use ffi="{delivered}".'
+                f'Requested {requested} cutouts, but TESScut returned {delivered} data. Use ffi="{delivered}".'
             )
         if self.sector == sector:
             print(f'Already in sector {sector}.')
