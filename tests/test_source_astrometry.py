@@ -366,6 +366,42 @@ def test_cutout_product_must_match_the_request():
         source.select_sector(56)
 
 
+def test_select_sector_validates_product_before_same_sector_early_return():
+    source = make_cutout_source()
+    source.hdulist[0][0].header['FFI_TYPE'] = 'SPOC'
+    source.ffi = 'TICA'
+    source.sector = 56
+    with pytest.raises(ValueError, match='returned SPOC'):
+        source.select_sector(56)
+
+
+def test_pre_fix_cutout_cache_without_revision_is_rebuilt(tmp_path, monkeypatch):
+    module = importlib.import_module('tglc.ffi_cut')
+    cache = tmp_path / 'source' / 'source_TICA_TIC 123_sector_56.pkl'
+    cache.parent.mkdir()
+    pre_fix_config = {
+        'source_schema': SOURCE_SCHEMA_VERSION, 'catalog': 'Gaia DR3',
+        'target': 'TIC 123', 'ffi': 'TICA', 'size': 30, 'sector': 56,
+        'limit_mag': 16, 'transient': None,
+    }
+    stale = SimpleNamespace(sector_table='stale', _tglc_cache_config=pre_fix_config)
+    with cache.open('wb') as stream:
+        pickle.dump(stale, stream)
+    calls = []
+    def build(*args, **kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(sector_table='rebuilt')
+    monkeypatch.setattr(module, 'Source_cut', build)
+    kwargs = dict(target='TIC 123', local_directory=tmp_path, sector=56, size=30, limit_mag=16, ffi='TICA')
+    with pytest.warns(UserWarning, match='Rebuilding incompatible source cache'):
+        rebuilt = module.ffi_cut(**kwargs)
+    assert rebuilt.sector_table == 'rebuilt'
+    assert len(calls) == 1
+    reused = module.ffi_cut(**kwargs)
+    assert reused.sector_table == 'rebuilt'
+    assert len(calls) == 1
+
+
 @pytest.mark.parametrize('limit_mag', [None, 16])
 def test_tic_query_accepts_no_limit_and_keeps_a_faint_target(monkeypatch, limit_mag):
     import json

@@ -32,6 +32,7 @@ except ImportError:
 
 Gaia.ROW_LIMIT = -1
 Gaia.MAIN_GAIA_TABLE = "gaiadr3.gaia_source"
+CUTOUT_CACHE_REVISION = 2  # invalidates pre-fix cutout caches (unvalidated FFI_TYPE, truncated TIC)
 
 
 def _normalize_tic_target(target):
@@ -309,10 +310,7 @@ class Source_cut(object):
         :param sector: int, required
         TESS sector number
         """
-        if self.sector == sector:
-            print(f'Already in sector {sector}.')
-            return
-        elif sector not in self.sector_table['sector']:
+        if sector not in self.sector_table['sector']:
             print(f'Sector {sector} does not cover this region. Please refer to sector table.')
             return
 
@@ -325,6 +323,9 @@ class Source_cut(object):
             raise ValueError(
                 f'Requested {self.ffi} cutouts, but TESScut returned {delivered} data. Use ffi="{delivered}".'
             )
+        if self.sector == sector:
+            print(f'Already in sector {sector}.')
+            return
         self.camera = int(hdu[0].header['CAMERA'])
         self.ccd = int(hdu[0].header['CCD'])
         wcs = WCS(hdu[2].header)
@@ -492,7 +493,8 @@ def ffi_cut(target='', local_directory='', size=90, sector=None, limit_mag=None,
     if ffi not in {'SPOC', 'TICA'}:
         raise ValueError('ffi must be either SPOC or TICA')
     source_config = {
-        'source_schema': SOURCE_SCHEMA_VERSION, 'catalog': 'Gaia DR3',
+        'source_schema': SOURCE_SCHEMA_VERSION, 'cutout_cache_revision': CUTOUT_CACHE_REVISION,
+        'catalog': 'Gaia DR3',
         'target': str(target), 'ffi': ffi, 'size': int(size), 'sector': sector,
         'limit_mag': limit_mag, 'transient': transient,
     }
