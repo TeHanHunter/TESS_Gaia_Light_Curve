@@ -310,3 +310,24 @@ def test_crowded_variable_target_depth_when_shared_epsf_is_refitted():
     depths = np.array([1-flux[1]/flux[0] for flux in result[1:3]])
     # Scientific target: no more than 1% relative depth distortion in this noiseless scene.
     np.testing.assert_allclose(depths, .01, atol=1e-4, rtol=0)
+
+
+@pytest.mark.parametrize('offset', [(2.1, 0.), (-1.2, 2.3), (3.4, -2.2)])
+def test_float_field_removes_neighbor_variability(offset):
+    source = source_at(size=32, cadences=4)
+    x, y = np.array([15.2, 15.2 + offset[0]]), np.array([15.3, 15.3 + offset[1]])
+    source.gaia = Table({'sector_1_x': x, 'sector_1_y': y, 'tess_flux_ratio': [1., 1.],
+                         'tess_mag': [10., 10.]})
+    matrix, info, over, xr, yr = get_psf(source)
+    yy, xx = np.indices((over, over))
+    kernel = np.exp(-((xx - 11)**2 + (yy - 11)**2) / 11.)
+    kernel *= 15000 * 4 / kernel.sum()
+    parameters = np.r_[kernel.ravel(), [0., 0., 100.]]
+    source.flux[:] = (matrix[:32**2] @ parameters).reshape(32, 32)
+    # The neighbor alone loses 30% of its light in the last two cadences.
+    neighbor = source_at(x[1], y[1])
+    neighbor_image = (get_psf(neighbor)[0][:32**2, :over**2] @ kernel.ravel()).reshape(32, 32)
+    source.flux[2:] -= .3 * neighbor_image
+    e_psf = np.repeat(parameters[None], 4, axis=0)
+    _, flux, *_ = fit_lc_float_field(matrix, source, info, xr, yr, e_psf=e_psf, prior=1.)
+    np.testing.assert_allclose(flux, flux[0], rtol=1e-5)
